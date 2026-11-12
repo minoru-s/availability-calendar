@@ -128,7 +128,16 @@
     parts.forEach(part => slots.append(slot(iso, part)));
     card.append(slots);
     const place = apiDays?.get(iso)?.location;
-    if (place) { const label = document.createElement("span"); label.className = "location-label"; label.textContent = place; card.append(label); }
+    if (place) {
+      const label = document.createElement("span");
+      label.className = "location-label";
+      label.innerHTML = '<svg class="location-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><span class="sr-only">滞在場所：</span>';
+      const name = document.createElement("span");
+      name.className = "location-text";
+      name.textContent = place;
+      label.append(name);
+      card.append(label);
+    }
     return card;
   }
   function renderMonth(year, month, dates) {
