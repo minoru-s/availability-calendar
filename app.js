@@ -248,9 +248,10 @@
     symbol.setAttribute("aria-hidden", "true");
   });
   if (apiBase) {
-    document.getElementById("range-nav").hidden = false;
-    document.getElementById("previous-range").addEventListener("click", () => { rangeOffset--; loadRange(); });
-    document.getElementById("next-range").addEventListener("click", () => { rangeOffset++; loadRange(); });
+    document.querySelectorAll(".range-nav").forEach(nav => { nav.hidden = false; });
+    document.querySelectorAll("[data-range-step]").forEach(button => {
+      button.addEventListener("click", () => { rangeOffset += Number(button.dataset.rangeStep); loadRange(); });
+    });
     loadRange();
   } else {
     renderDates(data.start, data.end);

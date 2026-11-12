@@ -6,6 +6,7 @@
   --blue:#0065d5;--selected:#e5f0ff;--green:#23704d;--green-bg:#edf6f1;
   --amber:#8d631a;--amber-bg:#fbf4e5;--busy:#ab4c50;--busy-bg:#f9eeee;
   --unreflected:#687381;--unreflected-bg:#edf0f3;
+  --card-radius:28px;
   --weekend:#af4656;--saturday:#4e6ea0;--shadow:0 6px 28px rgba(37,55,83,.065),0 1px 3px rgba(37,55,83,.04);
   color:var(--ink);background:var(--background);
 }
@@ -38,7 +39,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offse
 .symbol.available{color:var(--green)}.symbol.tentative{color:var(--amber)}.symbol.busy{color:var(--busy)}.symbol.unreflected{color:var(--unreflected)}
 .time-note{margin:0;color:var(--secondary);font-size:12px;line-height:1.6}
 .months{display:grid;gap:28px}
-.month-section{overflow:hidden;background:var(--surface);border:1px solid var(--rim);border-radius:28px;box-shadow:var(--shadow)}
+.month-section{overflow:hidden;background:var(--surface);border:1px solid var(--rim);border-radius:var(--card-radius);box-shadow:var(--shadow)}
 .month-heading{display:flex;align-items:center;justify-content:space-between;padding:24px 26px 20px;gap:10px}
 .month-heading h2{margin:0;display:flex;align-items:baseline;gap:10px;font-size:15px;font-weight:500;color:var(--secondary)}
 .month-heading h2 span{color:var(--ink);font-size:34px;font-weight:700;letter-spacing:-.055em}
@@ -79,8 +80,9 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offse
 @media(hover:hover){.slot:hover:not(:disabled){box-shadow:0 3px 9px rgba(25,49,75,.1);transform:translateY(-1px)}.clear-button:hover{background:var(--line)}.copy-button:hover{background:#005ac2}}
 @media(max-width:900px){.site-shell{padding:32px 24px 45px}.calendar-toolbar{gap:9px}.time-note{width:100%}.day-card{padding:11px 6px}.slot{padding:7px 8px}}
 @media(max-width:680px){
+:root{--card-radius:24px}
 .site-shell{padding:28px 16px 36px}.compact-header{gap:15px;padding:0 6px;margin-bottom:22px}.owner-avatar-link{width:54px;height:54px}.owner-row a{font-size:14px}.compact-header h1{font-size:34px;margin:1px 0 7px}.header-meta{gap:4px;align-items:flex-start;flex-direction:column}.updated-at{font-size:12px}
-.calendar-toolbar{top:10px;padding:12px 18px;border-radius:25px;margin-bottom:22px;gap:7px}.legend{gap:20px}.time-note{font-size:12px}.months{gap:22px}.month-section{border-radius:24px}.month-heading{padding:21px 20px 19px}.month-heading h2{font-size:15px;gap:8px}.month-heading h2 span{font-size:32px}
+.calendar-toolbar{top:10px;padding:12px 18px;border-radius:25px;margin-bottom:22px;gap:7px}.legend{gap:20px}.time-note{font-size:12px}.months{gap:22px}.month-heading{padding:21px 20px 19px}.month-heading h2{font-size:15px;gap:8px}.month-heading h2 span{font-size:32px}
 .month-grid{display:block}.weekday-header,.blank-day{display:none}.day-card{min-height:76px;padding:13px 16px;display:flex;align-items:center;justify-content:space-between;gap:14px;border-right:0}.day-heading{width:52px;flex:none;margin:0;gap:4px;flex-direction:column;align-items:flex-start}.day-number{font-size:26px}.day-weekday{display:inline;font-size:12px}.day-slots{flex:1;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.slot{min-height:44px;justify-content:center;gap:5px;padding:8px 4px;border-radius:13px}.slot-label{font-size:12px}.slot-mark{width:22px;height:22px}.selection-bar{bottom:max(14px,env(safe-area-inset-bottom));padding-left:17px;gap:4px}.selection-actions{gap:1px}.selection-actions button{padding:10px 13px}
 }
 @media(max-width:370px){.site-shell{padding-left:12px;padding-right:12px}.day-card{padding:12px;gap:8px}.day-heading{width:40px}.day-slots{gap:4px}.slot{gap:3px}.selection-bar strong{font-size:13px}.selection-actions button{padding:10px;font-size:13px}}
@@ -192,7 +194,10 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offse
 }
 @media(prefers-contrast:more){:root{--material-border:var(--secondary);--material-border-bottom:var(--secondary)}}
 .range-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-8px 0 20px}
-.range-nav button,.load-status button{min-height:44px;padding:8px 13px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--blue);font-weight:600;cursor:pointer}
+.range-nav-bottom{margin:24px 0 0}
+.range-nav button,.load-status button{min-height:44px;padding:8px 13px;border:1px solid var(--line);background:var(--surface);color:var(--blue);font-weight:600;cursor:pointer}
+.range-nav button{border-radius:var(--card-radius);white-space:nowrap}
+.load-status button{border-radius:14px}
 .load-status{padding:18px;border-radius:18px;background:var(--surface);color:var(--secondary)}
 .location-label{grid-column:1/-1;display:flex;align-items:center;gap:5px;min-width:0;margin:4px 0 0;color:var(--secondary);font-size:12px;line-height:1.4}
 .location-icon{flex:none;width:16px;height:16px}

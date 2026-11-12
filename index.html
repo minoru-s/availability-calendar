@@ -8,10 +8,10 @@
   <meta name="description" content="午前・午後・夜ごとの空き状況。">
   <title>空き状況</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-  <link rel="stylesheet" href="./styles.css?v=20261112-location-pin-neutral">
+  <link rel="stylesheet" href="./styles.css?v=20261112-range-nav">
   <script src="./config.js" defer></script>
   <script src="./data.js?v=20260925-oct10-all" defer></script>
-  <script src="./app.js?v=20261112-location-pin" defer></script>
+  <script src="./app.js?v=20261112-range-nav" defer></script>
 </head>
 <body>
   <main class="site-shell">
@@ -43,12 +43,16 @@
         <dl class="help-times"><div><dt>午前</dt><dd>9–12時</dd></div><div><dt>午後</dt><dd>13–18時</dd></div><div><dt>夜</dt><dd>18–21時</dd></div></dl>
       </section>
     </div>
-    <nav class="range-nav" id="range-nav" aria-label="表示期間" hidden>
-      <button type="button" id="previous-range">← 前の4週間</button>
-      <button type="button" id="next-range">次の4週間 →</button>
+    <nav class="range-nav" id="range-nav" aria-label="表示期間（上）" hidden>
+      <button type="button" id="previous-range" data-range-step="-1">← 前の4週間</button>
+      <button type="button" id="next-range" data-range-step="1">次の4週間 →</button>
     </nav>
     <p id="load-status" class="load-status" role="status" hidden></p>
     <div id="months" class="months"></div>
+    <nav class="range-nav range-nav-bottom" id="range-nav-bottom" aria-label="表示期間（下）" hidden>
+      <button type="button" data-range-step="-1">← 前の4週間</button>
+      <button type="button" data-range-step="1">次の4週間 →</button>
+    </nav>
   </main>
   <div class="selection-bar" id="selection-bar" hidden><div><strong id="selection-count" aria-live="polite">0件選択中</strong></div><div class="selection-actions"><button type="button" class="clear-button" id="clear-selection">解除</button><button type="button" class="copy-button" id="copy-selection">候補をコピー <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="3"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div></div>
   <div class="sr-only" id="announcement" role="status" aria-live="polite"></div>
