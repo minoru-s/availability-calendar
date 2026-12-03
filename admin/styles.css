@@ -11,16 +11,28 @@
   grid-template-columns: 145px minmax(0, 1fr) auto;
 }
 .day-note {
-  min-height: 44px;
-  min-width: 80px;
-  padding: 4px 10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border: 0;
   border-radius: 12px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
 }
 .day-note:hover, .day-note:focus-visible { background: #eff2f6; }
+.day-note-text {
+  grid-column: 2 / -1;
+  min-width: 0;
+  margin: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid #dce3ed;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .note-dialog {
   width: min(420px, calc(100% - 28px));
   max-height: 88dvh;
@@ -62,5 +74,5 @@
 @media (max-width: 680px) {
   .day { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
   .day-note { grid-column: 2; grid-row: 1; }
-  .day .slots, .day .place { grid-column: 1 / -1; }
+  .day .slots, .day .place, .day-note-text { grid-column: 1 / -1; }
 }

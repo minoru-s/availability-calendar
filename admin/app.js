@@ -7,7 +7,6 @@ const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 let published, draft, version, publishedAt, canRestore;
 let mode = "busy", offset = 0, anchor = null, history = [], busy = false;
 let notesRange = null;
-const daysWithNotes = new Set();
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const iso = date => date.toISOString().slice(0, 10);
@@ -64,11 +63,20 @@ function updateSummary() {
   document.getElementById("restore").disabled = busy || !canRestore || changed;
 }
 
-function updateNoteButton(button) {
+function updateNoteRow(button) {
   const day = button.dataset.noteDay;
-  const hasNote = daysWithNotes.has(day);
-  button.textContent = hasNote ? "メモあり" : "自分用メモ";
-  button.setAttribute("aria-label", `${label(day)}の自分用メモを開く${hasNote ? "（記入済み）" : ""}`);
+  const text = notesRange?.texts.get(day) || "";
+  const description = text ? "自分用メモを編集" : "自分用メモを追加";
+  button.title = description;
+  button.setAttribute("aria-label", `${label(day)}の${description}`);
+  const preview = button.parentElement.querySelector(".day-note-text");
+  preview.textContent = text;
+  preview.hidden = !text;
+}
+
+function showSavedNote(button, text) {
+  notesRange?.texts.set(button.dataset.noteDay, text);
+  updateNoteRow(button);
 }
 
 async function readNotes(from, to) {
@@ -77,19 +85,22 @@ async function readNotes(from, to) {
   return (await response.json()).notes;
 }
 
-async function loadNoteIndicators(start, end) {
+async function loadVisibleNotes(start, end) {
   if (notesRange?.start === start) return;
-  const range = { start };
+  const range = { start, texts: new Map() };
   notesRange = range;
+  const notice = document.getElementById("notes-error");
+  notice.hidden = true;
   try {
     const notes = await readNotes(start, end);
     if (notesRange !== range) return;
-    daysWithNotes.clear();
-    for (const day of Object.keys(notes)) daysWithNotes.add(day);
-    document.querySelectorAll("[data-note-day]").forEach(updateNoteButton);
+    for (const [day, note] of Object.entries(notes)) {
+      // A single-day read or save may have completed while this range was loading.
+      if (!range.texts.has(day)) range.texts.set(day, note.text);
+    }
+    document.querySelectorAll("[data-note-day]").forEach(updateNoteRow);
   } catch {
-    // Each editor reads its own note before allowing changes, even if the list failed.
-    if (notesRange === range) notesRange = null;
+    if (notesRange === range) notice.hidden = false;
   }
 }
 
@@ -134,6 +145,7 @@ function openNote(button) {
       if (!dialog.open) return;
       const stored = notes[day]?.text ?? "";
       revision = notes[day]?.version ?? null;
+      showSavedNote(button, stored);
       if (afterConflict) {
         conflict.hidden = false;
         conflict.querySelector("p").textContent = stored || "（空欄）";
@@ -176,10 +188,7 @@ function openNote(button) {
       }
       if (!response.ok) throw new Error(response.status === 403 ? "ログインを確認してください。" : "メモを保存できませんでした。もう一度お試しください。");
       const result = await response.json();
-      if (result.version === null) daysWithNotes.delete(day);
-      else daysWithNotes.add(day);
-      notesRange = null;
-      updateNoteButton(button);
+      showSavedNote(button, result.version === null ? "" : field.value);
       dialog.close();
       message(`${label(day)}の自分用メモを${result.version === null ? "削除" : "保存"}しました。`);
     } catch (error) {
@@ -200,6 +209,7 @@ function renderDays() {
   const start = plus(anchor || today(), offset * 28), end = plus(start, 55);
   document.getElementById("visible-range").textContent = `${label(start)}〜${label(end)}`;
   const list = document.getElementById("days");
+  loadVisibleNotes(start, end);
   list.replaceChildren();
   let lastMonth = "";
   for (const day of allDates(start, end)) {
@@ -232,16 +242,19 @@ function renderDays() {
     noteButton.className = "day-note";
     noteButton.dataset.noteDay = day;
     noteButton.setAttribute("aria-haspopup", "dialog");
-    updateNoteButton(noteButton);
+    noteButton.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6"/><path d="m10 14 1-4 7.5-7.5a1.8 1.8 0 0 1 2.5 2.5L13.5 13Z"/></svg>';
     row.append(noteButton);
     if (draft.locations[day]) {
       const place = document.createElement("span"); place.className = "place";
       place.textContent = draft.locations[day]; row.append(place);
     }
+    const preview = document.createElement("p");
+    preview.className = "day-note-text";
+    row.append(preview);
+    updateNoteRow(noteButton);
     list.append(row);
   }
   updateSummary();
-  loadNoteIndicators(start, end);
 }
 function render() {
   app.innerHTML = `<header><div><p class="owner">Saito Minoru</p><h1>空き状況を編集</h1><p class="sub">公開中：<span id="published-at"></span></p></div><div class="header-links"><a href="https://minoru-s.github.io/availability-calendar/" target="_blank" rel="noopener">公開ページ ↗</a><button type="button" id="logout">ログアウト</button></div></header>
@@ -250,6 +263,7 @@ function render() {
     <nav class="range-nav" aria-label="表示期間"><button type="button" id="prev">← 前の4週間</button><span id="visible-range"></span><label>年月へ移動 <input type="month" id="jump-month" aria-label="表示する年月"></label><button type="button" id="current">今日から8週間</button><button type="button" id="next">次の4週間 →</button></nav>
     <details class="tools"><summary>まとめて変更</summary><form id="batch"><div class="fields"><label>開始日<input type="date" name="from" required></label><label>終了日<input type="date" name="to" required></label><fieldset><legend>曜日</legend><div class="checks" id="weekdays"></div></fieldset><fieldset><legend>時間帯</legend><div class="checks" id="parts"></div></fieldset><label class="check"><input type="checkbox" name="overwrite">個別指定も上書き</label></div><button type="submit">対象を確認して適用</button></form></details>
     <details class="tools"><summary>滞在場所</summary><p>入力した地名は公開ページに表示されます。空欄で適用すると削除します。</p><form id="location"><div class="fields"><label>開始日<input type="date" name="from" required></label><label>終了日<input type="date" name="to" required></label><label>地名<input name="label" maxlength="40" placeholder="例：三重"></label></div><button type="submit">対象を確認して適用</button></form></details>
+    <p id="notes-error" role="status" hidden>自分用メモを読み込めませんでした。 <button type="button" id="retry-notes">再読み込み</button></p>
     <section class="calendar" id="days" aria-label="空き状況を編集"></section>
     <section class="tools"><h2>直前の公開内容</h2><button type="button" id="restore">復元する</button></section>`;
   document.getElementById("published-at").textContent = publishedAt ? new Date(publishedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) : "移行した既存データ（未更新）";
@@ -264,11 +278,13 @@ async function load() {
   const response = await fetch("/api/admin/state", { cache: "no-store" });
   if (!response.ok) throw new Error(response.status === 403 ? "ログインを確認してください" : "公開内容を読み込めませんでした");
   const state = await response.json();
+  notesRange = null;
   published = state.data; draft = clone(published); version = state.version; publishedAt = state.publishedAt; canRestore = state.canRestore; history = [];
   render();
 }
 app.addEventListener("click", async event => {
   const button = event.target.closest("button"); if (!button || busy) return;
+  if (button.id === "retry-notes") { notesRange = null; renderDays(); return; }
   if (button.dataset.noteDay) { openNote(button); return; }
   if (button.id === "logout") { if (JSON.stringify(draft) !== JSON.stringify(published) && !confirm("未公開の変更を破棄してログアウトしますか？")) return; await fetch("/api/admin/logout", { method: "POST" }); draft = published; location.assign("/admin/login"); return; }
   if (button.dataset.mode) { mode = button.dataset.mode; selectedMode(); renderDays(); return; }
