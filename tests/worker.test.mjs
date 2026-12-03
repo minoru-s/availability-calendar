@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { webcrypto } from "node:crypto";
 import { runInNewContext } from "node:vm";
+import { DatabaseSync } from "node:sqlite";
 import worker from "../worker/dist/index.js";
 
 const { publicKey, privateKey } = await webcrypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
@@ -81,4 +82,95 @@ test("移行後の84枠、未来の未入力△、管理APIの本人限定、版
   assert.equal(response.status, 200);
   result = await (await worker.fetch(req("/api/public?from=2026-09-28&to=2026-09-28"), env)).json();
   assert.equal(result.days[0].night, "available");
+});
+
+test("日付のメモは本人だけが編集でき、一般公開・復元とは独立している", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  for (const file of ["schema.sql", "migrations/0001_private_day_notes.sql", "seed.sql"]) {
+    db.exec(await readFile(new URL("../worker/" + file, import.meta.url), "utf8"));
+  }
+  const localEnv = {
+    ...env,
+    DB: {
+      prepare(query) {
+        const statement = db.prepare(query);
+        let args = [];
+        return {
+          bind(...values) { args = values; return this; },
+          first() { return statement.get(...args) ?? null; },
+          all() { return { results: statement.all(...args) }; },
+          run() { return { meta: { changes: statement.run(...args).changes } }; }
+        };
+      }
+    }
+  };
+  const request = (path, options) => worker.fetch(req(path, options), localEnv);
+  const ownerLogin = await login();
+  assert.equal(ownerLogin.status, 200);
+  const ownerHeaders = {
+    Origin: "https://api.example.com",
+    Cookie: ownerLogin.headers.get("Set-Cookie").split(";")[0],
+    "Content-Type": "application/json"
+  };
+  const day = "2026-12-03";
+  const range = "?from=2026-12-03&to=2026-12-04";
+  const notePath = "/api/admin/notes/" + day;
+  const listPath = "/api/admin/notes" + range;
+  const publicPath = "/api/public" + range;
+  const read = async (path, headers) => {
+    const response = await request(path, { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const write = (text, version, headers = ownerHeaders) =>
+    request(notePath, { method: "PUT", headers, body: JSON.stringify({ text, version }) });
+  const publish = (path, body) =>
+    request(path, { method: "POST", headers: ownerHeaders, body: JSON.stringify(body) });
+  const before = await read(publicPath);
+  const text = "非公開のテストメモ\n翌日の準備";
+  assert.equal((await request(listPath)).status, 403);
+  assert.equal((await write(text, null, { ...ownerHeaders, Cookie: "" })).status, 403);
+  assert.equal((await write(text, null, { ...ownerHeaders, Origin: "https://unrelated.example" })).status, 403);
+
+  const saved = await write(text, null);
+  assert.equal(saved.status, 200);
+  const { version } = await saved.json();
+  assert.equal(typeof version, "string");
+  const expected = { notes: { [day]: { text, version } } };
+  const fromPublicPage = await request(listPath, { headers: { ...ownerHeaders, Origin: env.PUBLIC_ORIGIN } });
+  assert.equal(fromPublicPage.status, 403, "公開ページからのメモ取得は、本人がログイン中でも拒否する");
+  assert.equal(fromPublicPage.headers.get("Access-Control-Allow-Origin"), null);
+  const list = await request(listPath, { headers: ownerHeaders });
+  assert.equal(list.headers.get("Cache-Control"), "no-store");
+  assert.equal(list.headers.get("Access-Control-Allow-Origin"), null);
+  assert.deepEqual(await list.json(), expected);
+  assert.deepEqual(await read("/api/admin/notes?from=2026-12-04&to=2026-12-04", ownerHeaders), { notes: {} });
+  assert.deepEqual(await read(publicPath), before, "一般公開の内容も更新時刻もメモ保存では変わらない");
+  assert.deepEqual(await read(publicPath, ownerHeaders), before, "本人が公開APIを見ても同じ結果");
+  assert.equal((await write("別の端末からの古い変更", null)).status, 409);
+  const revised = await write(text + "。", version);
+  assert.equal(revised.status, 200);
+  const { version: currentVersion } = await revised.json();
+  assert.notEqual(currentVersion, version);
+  assert.equal((await write("", version)).status, 409);
+
+  const state = await read("/api/admin/state", ownerHeaders);
+  assert.ok(!JSON.stringify(state).includes(text));
+  state.data.overrides[day] = { am: "busy" };
+  const publication = await publish("/api/admin/publish", { version: state.version, data: state.data });
+  assert.equal(publication.status, 200);
+  const published = await read(publicPath);
+  assert.equal(published.days[0].am, "busy");
+  assert.ok(!JSON.stringify(published).includes(text));
+  const restore = await publish("/api/admin/restore", { version: published.version });
+  assert.equal(restore.status, 200);
+  const restored = await read(publicPath);
+  assert.deepEqual(restored.days, before.days);
+  assert.deepEqual(await read(listPath, ownerHeaders), { notes: { [day]: { text: text + "。", version: currentVersion } } });
+
+  const cleared = await write("", currentVersion);
+  assert.equal(cleared.status, 200);
+  assert.deepEqual(await read(listPath, ownerHeaders), { notes: {} });
+  assert.deepEqual(await read(publicPath), restored);
 });

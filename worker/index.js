@@ -124,6 +124,54 @@ async function current(env) {
   if (!row) throw new Error("初期データがまだ登録されていません");
   return row;
 }
+async function readNotes(url, env) {
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  dates(from, to);
+  const { results } = await env.DB.prepare(
+    "SELECT day, text, version FROM private_day_notes WHERE day BETWEEN ? AND ? ORDER BY day"
+  ).bind(from, to).all();
+  return response({ notes: Object.fromEntries(results.map(({ day, text, version }) => [day, { text, version }])) });
+}
+
+async function saveNote(request, env, day) {
+  if (request.headers.get("Origin") !== new URL(request.url).origin || request.headers.get("Content-Type")?.split(";")[0] !== "application/json") {
+    return response({ error: "送信元が正しくありません" }, 403);
+  }
+  if (!Number.isFinite(dateValue(day))) return response({ error: "日付が正しくありません" }, 400);
+  const raw = await request.text();
+  if (raw.length > 16000) return response({ error: "メモが長すぎます" }, 413);
+  let input;
+  try {
+    input = JSON.parse(raw);
+  } catch {
+    return response({ error: "メモの形式が正しくありません" }, 400);
+  }
+  if (typeof input?.text !== "string" || input.text.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(input.text)) {
+    return response({ error: "メモは2000文字以内で入力してください" }, 400);
+  }
+  const { text, version } = input;
+  if (version !== null && (typeof version !== "string" || !version.length || version.length > 64)) {
+    return response({ error: "メモの版が正しくありません" }, 400);
+  }
+
+  const conflict = () => response({ error: "このメモは別の画面で変更されています。読み直して確認してください" }, 409);
+  if (!text.trim()) {
+    if (version === null) {
+      const existing = await env.DB.prepare("SELECT version FROM private_day_notes WHERE day = ?").bind(day).first();
+      return existing ? conflict() : response({ version: null });
+    }
+    const deleted = await env.DB.prepare("DELETE FROM private_day_notes WHERE day = ? AND version = ?").bind(day, version).run();
+    return deleted.meta.changes ? response({ version: null }) : conflict();
+  }
+
+  const next = crypto.randomUUID();
+  const statement = version === null
+    ? env.DB.prepare("INSERT INTO private_day_notes (day, text, version) VALUES (?, ?, ?) ON CONFLICT(day) DO NOTHING").bind(day, text, next)
+    : env.DB.prepare("UPDATE private_day_notes SET text = ?, version = ? WHERE day = ? AND version = ?").bind(text, next, day, version);
+  const saved = await statement.run();
+  return saved.meta.changes ? response({ version: next }) : conflict();
+}
 const adminHtml = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>空き状況を編集</title><link rel="stylesheet" href="/admin/styles.css"></head><body><main id="app"></main><script type="module" src="/admin/app.js"></script></body></html>`;
 const loginHtml = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>管理者ログイン</title><link rel="stylesheet" href="/admin/styles.css"><script src="https://accounts.google.com/gsi/client" async defer></script><script src="/admin/login.js" defer></script></head><body><main class="login"><h1>空き状況を編集</h1><p>本人のGoogleアカウントでログインしてください。</p><div id="google-button"></div><p id="login-error" role="alert"></p></main></body></html>`;
 const loginJs = `window.addEventListener('load',()=>{google.accounts.id.initialize({client_id:__GOOGLE_CLIENT_ID__,callback:async({credential})=>{try{const response=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential})});if(!response.ok)throw Error('ログインできませんでした');location.replace('/admin')}catch(error){document.getElementById('login-error').textContent=error.message}}});google.accounts.id.renderButton(document.getElementById('google-button'),{theme:'outline',size:'large',text:'signin_with'});});`;
@@ -160,6 +208,13 @@ export default {
       }
       if (!url.pathname.startsWith("/admin") && !url.pathname.startsWith("/api/admin")) return response({ error: "見つかりません" }, 404);
       if (!await authorized(request, env)) return url.pathname === "/admin" ? Response.redirect(`${url.origin}/admin/login`, 302) : response({ error: "ログインが必要です" }, 403);
+      if (url.pathname === "/api/admin/notes" && request.method === "GET") {
+        if (origin && origin !== url.origin) return response({ error: "許可されていません" }, 403);
+        return await readNotes(url, env);
+      }
+      if (url.pathname.startsWith("/api/admin/notes/") && request.method === "PUT") {
+        return await saveNote(request, env, url.pathname.slice("/api/admin/notes/".length));
+      }
       if (url.pathname === "/admin" && request.method === "GET") return new Response(adminHtml, { headers: { "Content-Type": "text/html; charset=utf-8", ...noCache, "X-Robots-Tag": "noindex", "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'" } });
       if (url.pathname === "/admin/app.js" && request.method === "GET") return new Response(ADMIN_JS, { headers: { "Content-Type": "text/javascript; charset=utf-8", ...noCache } });
       if (url.pathname === "/api/admin/state" && request.method === "GET") {

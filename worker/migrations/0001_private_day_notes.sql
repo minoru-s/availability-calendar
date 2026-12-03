@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS private_day_notes (
+  day TEXT PRIMARY KEY NOT NULL,
+  text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 2000),
+  version TEXT NOT NULL
+);

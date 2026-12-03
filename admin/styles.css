@@ -6,3 +6,61 @@
 .login h1{margin-bottom:12px}.login p{color:var(--muted);line-height:1.7}.login #google-button{margin-top:25px}.login #login-error{color:#a53840}
 .slot.unreflected{background:#eff1f4;color:#65717f}
 @media(max-width:680px){.modes{grid-template-columns:repeat(4,minmax(0,1fr))}.modes [data-mode="inherit"]{grid-column:1/-1}}
+
+.day {
+  grid-template-columns: 145px minmax(0, 1fr) auto;
+}
+.day-note {
+  min-height: 44px;
+  min-width: 80px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+.day-note:hover, .day-note:focus-visible { background: #eff2f6; }
+.note-dialog {
+  width: min(420px, calc(100% - 28px));
+  max-height: 88dvh;
+  padding: 24px;
+  border: 1px solid #dce3ed;
+  border-radius: 24px;
+  color: inherit;
+  box-shadow: 0 16px 48px rgba(37, 55, 83, .2);
+}
+.note-dialog::backdrop { background: rgba(24, 32, 43, .4); }
+.note-dialog h2 { margin: 0 0 18px; font-size: 21px; }
+.note-dialog label { font-weight: 650; }
+.note-dialog p { margin: 6px 0; color: var(--muted); font-size: 13px; }
+.note-dialog textarea {
+  width: 100%;
+  max-height: 36dvh;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid #b7c1ce;
+  border-radius: 12px;
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+.note-dialog textarea:focus-visible { outline: 2px solid var(--blue); }
+.note-conflict { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: #f3f5f9; }
+.note-conflict h3 { margin: 0; font-size: 14px; }
+.note-conflict p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-actions { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+.note-actions button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  border: 1px solid #dce3ed;
+  background: #fff;
+  color: var(--muted);
+}
+.note-actions .note-save { color: #fff; background: var(--blue); border-color: var(--blue); }
+@media (max-width: 680px) {
+  .day { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
+  .day-note { grid-column: 2; grid-row: 1; }
+  .day .slots, .day .place { grid-column: 1 / -1; }
+}

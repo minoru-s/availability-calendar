@@ -6,6 +6,8 @@ const UNREFLECTED_FROM = "2026-12-01";
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 let published, draft, version, publishedAt, canRestore;
 let mode = "busy", offset = 0, anchor = null, history = [], busy = false;
+let notesRange = null;
+const daysWithNotes = new Set();
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const iso = date => date.toISOString().slice(0, 10);
@@ -61,6 +63,139 @@ function updateSummary() {
   document.getElementById("discard").disabled = busy || !changed;
   document.getElementById("restore").disabled = busy || !canRestore || changed;
 }
+
+function updateNoteButton(button) {
+  const day = button.dataset.noteDay;
+  const hasNote = daysWithNotes.has(day);
+  button.textContent = hasNote ? "メモあり" : "自分用メモ";
+  button.setAttribute("aria-label", `${label(day)}の自分用メモを開く${hasNote ? "（記入済み）" : ""}`);
+}
+
+async function readNotes(from, to) {
+  const response = await fetch(`/api/admin/notes?from=${from}&to=${to}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(response.status === 403 ? "ログインを確認してください。" : "メモを読み込めませんでした。");
+  return (await response.json()).notes;
+}
+
+async function loadNoteIndicators(start, end) {
+  if (notesRange?.start === start) return;
+  const range = { start };
+  notesRange = range;
+  try {
+    const notes = await readNotes(start, end);
+    if (notesRange !== range) return;
+    daysWithNotes.clear();
+    for (const day of Object.keys(notes)) daysWithNotes.add(day);
+    document.querySelectorAll("[data-note-day]").forEach(updateNoteButton);
+  } catch {
+    // Each editor reads its own note before allowing changes, even if the list failed.
+    if (notesRange === range) notesRange = null;
+  }
+}
+
+function noteHasChanges() {
+  const field = document.getElementById("note-text");
+  return field && field.value !== field.defaultValue;
+}
+
+function openNote(button) {
+  const day = button.dataset.noteDay;
+  const dialog = document.createElement("dialog");
+  dialog.className = "note-dialog";
+  dialog.setAttribute("aria-labelledby", "note-title");
+  dialog.innerHTML = `<form>
+    <h2 id="note-title"></h2>
+    <label for="note-text">自分用メモ</label>
+    <p id="note-help">このメモは編集者だけが閲覧できます。</p>
+    <textarea id="note-text" rows="5" maxlength="2000" aria-describedby="note-help" disabled></textarea>
+    <section class="note-conflict" hidden><h3>現在保存されているメモ</h3><p></p></section>
+    <p class="note-status" role="status" aria-live="polite"></p>
+    <div class="note-actions"><button type="button" class="note-close">閉じる</button><button type="button" class="note-retry" hidden>再読み込み</button><button type="submit" class="note-save" disabled>メモを保存</button></div>
+  </form>`;
+  dialog.querySelector("h2").textContent = `${day.slice(0, 4)}年${label(day)}`;
+  const field = dialog.querySelector("textarea");
+  const status = dialog.querySelector(".note-status");
+  const close = dialog.querySelector(".note-close");
+  const retry = dialog.querySelector(".note-retry");
+  const save = dialog.querySelector(".note-save");
+  const conflict = dialog.querySelector(".note-conflict");
+  let revision = null;
+  let saving = false;
+
+  function canClose() {
+    return !saving && (!noteHasChanges() || confirm("保存していないメモを破棄して閉じますか？"));
+  }
+  async function refresh(afterConflict = false) {
+    status.textContent = "メモを読み込んでいます…";
+    retry.hidden = true;
+    save.disabled = true;
+    try {
+      const notes = await readNotes(day, day);
+      if (!dialog.open) return;
+      const stored = notes[day]?.text ?? "";
+      revision = notes[day]?.version ?? null;
+      if (afterConflict) {
+        conflict.hidden = false;
+        conflict.querySelector("p").textContent = stored || "（空欄）";
+        status.textContent = "別の画面で更新されました。内容を確認し、保存するメモを上の欄で編集してください。";
+      } else {
+        field.defaultValue = stored;
+        field.value = stored;
+        status.textContent = "";
+      }
+      field.disabled = false;
+      save.disabled = !afterConflict && !noteHasChanges();
+    } catch (error) {
+      status.textContent = error.message || "メモを読み込めませんでした。";
+      retry.hidden = false;
+      retry.onclick = () => refresh(afterConflict);
+    }
+  }
+  close.addEventListener("click", () => { if (canClose()) dialog.close(); });
+  dialog.addEventListener("cancel", event => { if (!canClose()) event.preventDefault(); });
+  dialog.addEventListener("close", () => dialog.remove());
+  field.addEventListener("input", () => { if (retry.hidden && !field.disabled) save.disabled = !noteHasChanges() && conflict.hidden; });
+  dialog.querySelector("form").addEventListener("submit", async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (save.disabled) return;
+    saving = true;
+    field.disabled = true;
+    save.disabled = true;
+    close.disabled = true;
+    status.textContent = "保存しています…";
+    try {
+      const response = await fetch(`/api/admin/notes/${day}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: field.value, version: revision })
+      });
+      if (response.status === 409) {
+        await refresh(true);
+        return;
+      }
+      if (!response.ok) throw new Error(response.status === 403 ? "ログインを確認してください。" : "メモを保存できませんでした。もう一度お試しください。");
+      const result = await response.json();
+      if (result.version === null) daysWithNotes.delete(day);
+      else daysWithNotes.add(day);
+      notesRange = null;
+      updateNoteButton(button);
+      dialog.close();
+      message(`${label(day)}の自分用メモを${result.version === null ? "削除" : "保存"}しました。`);
+    } catch (error) {
+      status.textContent = error.message || "メモを保存できませんでした。";
+      save.disabled = false;
+    } finally {
+      saving = false;
+      close.disabled = false;
+      field.disabled = false;
+    }
+  });
+  app.append(dialog);
+  dialog.showModal();
+  refresh();
+}
+
 function renderDays() {
   const start = plus(anchor || today(), offset * 28), end = plus(start, 55);
   document.getElementById("visible-range").textContent = `${label(start)}〜${label(end)}`;
@@ -92,6 +227,13 @@ function renderDays() {
       slots.append(button);
     }
     row.append(slots);
+    const noteButton = document.createElement("button");
+    noteButton.type = "button";
+    noteButton.className = "day-note";
+    noteButton.dataset.noteDay = day;
+    noteButton.setAttribute("aria-haspopup", "dialog");
+    updateNoteButton(noteButton);
+    row.append(noteButton);
     if (draft.locations[day]) {
       const place = document.createElement("span"); place.className = "place";
       place.textContent = draft.locations[day]; row.append(place);
@@ -99,6 +241,7 @@ function renderDays() {
     list.append(row);
   }
   updateSummary();
+  loadNoteIndicators(start, end);
 }
 function render() {
   app.innerHTML = `<header><div><p class="owner">Saito Minoru</p><h1>空き状況を編集</h1><p class="sub">公開中：<span id="published-at"></span></p></div><div class="header-links"><a href="https://minoru-s.github.io/availability-calendar/" target="_blank" rel="noopener">公開ページ ↗</a><button type="button" id="logout">ログアウト</button></div></header>
@@ -126,6 +269,7 @@ async function load() {
 }
 app.addEventListener("click", async event => {
   const button = event.target.closest("button"); if (!button || busy) return;
+  if (button.dataset.noteDay) { openNote(button); return; }
   if (button.id === "logout") { if (JSON.stringify(draft) !== JSON.stringify(published) && !confirm("未公開の変更を破棄してログアウトしますか？")) return; await fetch("/api/admin/logout", { method: "POST" }); draft = published; location.assign("/admin/login"); return; }
   if (button.dataset.mode) { mode = button.dataset.mode; selectedMode(); renderDays(); return; }
   if (button.classList.contains("slot")) {
@@ -194,5 +338,5 @@ app.addEventListener("submit", event => {
     renderDays(); message("滞在場所を変更しました（未公開）");
   }
 });
-window.addEventListener("beforeunload", event => { if (draft && published && JSON.stringify(draft) !== JSON.stringify(published)) { event.preventDefault(); event.returnValue = ""; } });
+window.addEventListener("beforeunload", event => { if (noteHasChanges() || draft && published && JSON.stringify(draft) !== JSON.stringify(published)) { event.preventDefault(); event.returnValue = ""; } });
 load().catch(error => { app.innerHTML = `<p class="fatal">${error.message}</p>`; });
